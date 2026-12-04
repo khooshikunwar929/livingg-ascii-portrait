@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Living ASCII Portrait</title>
+<style>
+  body { margin: 0; background: #05070d; display: flex;
+         justify-content: center; align-items: center; height: 100vh; }
+  canvas { max-width: 100vw; max-height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const COLS = 170;            // more = more detail, slower
+const CW = 7, CH = 14;       // cell size in pixels
+const RAMP = " .'`^,:;-~+=*#%@";
+const REVEAL_SECONDS = 5;
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const img = new Image();
+img.src = "portrait.jpg.jpeg";
+
+let rows, bright, mouse = { x: -999, y: -999 };
+
+img.onload = () => {
+  rows = Math.round(COLS * (img.height / img.width) * (CW / CH));
+  canvas.width = COLS * CW;
+  canvas.height = rows * CH;
+
+  // shrink the photo to one pixel per character
+  const off = document.createElement("canvas");
+  off.width = COLS; off.height = rows;
+  const octx = off.getContext("2d");
+  octx.drawImage(img, 0, 0, COLS, rows);
+  const data = octx.getImageData(0, 0, COLS, rows).data;
+
+  bright = new Float32Array(COLS * rows);
+  for (let i = 0; i < COLS * rows; i++) {
+    const lum = (0.299 * data[i*4] + 0.587 * data[i*4+1] + 0.114 * data[i*4+2]) / 255;
+    bright[i] = Math.pow(lum, 0.8);   // lower number = brighter image
+  }
+  requestAnimationFrame(draw);
+};
+
+canvas.addEventListener("mousemove", e => {
+  const r = canvas.getBoundingClientRect();
+  mouse.x = (e.clientX - r.left) * (canvas.width / r.width);
+  mouse.y = (e.clientY - r.top) * (canvas.height / r.height);
+});
+
+const start = performance.now();
+function draw(now) {
+  const t = (now - start) / 1000;
+  const progress = Math.min(1, t / REVEAL_SECONDS);
+  const revealRow = progress * rows;
+
+  ctx.fillStyle = "#05070d";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = "12px monospace";
+  ctx.textBaseline = "top";
+
+  for (let y = 0; y < rows; y++) {
+    if (y > revealRow) break;
+    const nearScan = Math.max(0, 1 - (revealRow - y) / 6); // glow at the scan line
+    for (let x = 0; x < COLS; x++) {
+      const b = bright[y * COLS + x];
+      const idx = Math.floor(b * (RAMP.length - 1));
+      if (idx === 0) continue;
+
+      let px = x * CW, py = y * CH;
+
+      // mouse ripple
+      const dx = px - mouse.x, dy = py - mouse.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 160) {
+        const f = (1 - d / 160) * 6;
+        py += Math.sin(d / 12 - t * 8) * f;
+      }
+
+      const v = Math.floor(120 + 135 * b);
+      ctx.fillStyle = nearScan > 0.3
+        ? `rgb(${60 + v * 0.3}, ${v}, 255)`
+        : `rgb(${v}, ${v}, ${Math.min(255, v + 20)})`;
+      ctx.fillText(RAMP[idx], px, py);
+    }
+  }
+
+  // scan line
+  if (progress < 1) {
+    ctx.fillStyle = "rgba(80, 230, 255, 0.8)";
+    ctx.fillRect(0, revealRow * CH, canvas.width, 2);
+  }
+  requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
